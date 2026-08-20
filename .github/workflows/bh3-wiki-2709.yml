@@ -4,6 +4,9 @@ on:
   push:
     branches:
       - bh3-wiki-2709
+  pull_request:
+    branches:
+      - main
   workflow_dispatch:
 
 jobs:
