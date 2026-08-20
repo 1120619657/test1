@@ -1,3 +1,4 @@
+# Temporary GitHub Actions runner script for BH3 Wiki content_id=2709.
 import csv
 import hashlib
 import json
@@ -63,7 +64,6 @@ def nearby_text(d: dict) -> str:
                     candidates.append(t)
     if not candidates:
         return ""
-    # Prefer Chinese dialogue-like strings rather than labels/IDs.
     candidates.sort(key=lambda x: (0 if re.search(r"[\u4e00-\u9fff]", x) else 1, -len(x)))
     return candidates[0]
 
@@ -82,7 +82,6 @@ def walk(obj, path="root", parent_text=""):
         for i, v in enumerate(obj):
             found.extend(walk(v, f"{path}[{i}]", parent_text))
     elif isinstance(obj, str):
-        # Some APIs embed JSON/HTML strings. Pull direct audio URLs out as fallback.
         for m in re.findall(r'https?://[^\"\'<>\\\s]+', obj):
             if looks_audio_url(m):
                 found.append({"url": m, "text": parent_text, "json_path": path})
@@ -122,19 +121,13 @@ def main():
     OUT.mkdir(exist_ok=True)
     RAW.mkdir(exist_ok=True)
     WAV.mkdir(exist_ok=True)
-
     raw = request_bytes(API)
     (OUT / "api_response.json").write_bytes(raw)
     data = json.loads(raw.decode("utf-8"))
-
     items = unique(walk(data))
     (OUT / "discovered_audio.json").write_text(json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"Discovered {len(items)} unique audio URLs")
-
-    rows = []
-    list_lines = []
-    failures = []
-
+    rows, list_lines, failures = [], [], []
     for idx, item in enumerate(items, 1):
         url = item["url"]
         text = clean_text(item.get("text", ""))
@@ -143,51 +136,29 @@ def main():
         if ext not in AUDIO_EXTS:
             ext = ".bin"
         token = hashlib.sha1(url.encode()).hexdigest()[:10]
-        raw_name = f"{idx:04d}_{token}{ext}"
-        wav_name = f"{idx:04d}_{token}.wav"
-        raw_path = RAW / raw_name
-        wav_path = WAV / wav_name
+        raw_path = RAW / f"{idx:04d}_{token}{ext}"
+        wav_path = WAV / f"{idx:04d}_{token}.wav"
         try:
             raw_path.write_bytes(request_bytes(url))
             ffmpeg_convert(raw_path, wav_path)
             dur = duration(wav_path)
-            rows.append({
-                "index": idx,
-                "wav": str(wav_path).replace("\\", "/"),
-                "duration_sec": dur,
-                "text": text,
-                "source_url": url,
-                "json_path": item.get("json_path", ""),
-            })
+            rows.append({"index": idx, "wav": str(wav_path).replace("\\", "/"), "duration_sec": dur, "text": text, "source_url": url, "json_path": item.get("json_path", "")})
             if text:
                 list_lines.append(f"{wav_path.as_posix()}|月下誓约|zh|{text}")
-            print(f"[{idx}/{len(items)}] OK {wav_name} {dur}s {text[:40]}")
+            print(f"[{idx}/{len(items)}] OK {wav_path.name} {dur}s {text[:40]}")
         except Exception as e:
             failures.append({"url": url, "error": repr(e), "text": text})
             print(f"[{idx}/{len(items)}] FAIL {url}: {e}", file=sys.stderr)
-
     with open(OUT / "metadata.csv", "w", newline="", encoding="utf-8-sig") as f:
         w = csv.DictWriter(f, fieldnames=["index", "wav", "duration_sec", "text", "source_url", "json_path"])
         w.writeheader(); w.writerows(rows)
     (OUT / "metadata.json").write_text(json.dumps(rows, ensure_ascii=False, indent=2), encoding="utf-8")
     (OUT / "gpt_sovits.list").write_text("\n".join(list_lines) + ("\n" if list_lines else ""), encoding="utf-8")
     (OUT / "failures.json").write_text(json.dumps(failures, ensure_ascii=False, indent=2), encoding="utf-8")
-
     total_dur = sum((r["duration_sec"] or 0) for r in rows)
-    summary = {
-        "api": API,
-        "discovered_audio_urls": len(items),
-        "downloaded_and_converted": len(rows),
-        "with_transcript": len(list_lines),
-        "failed": len(failures),
-        "total_duration_sec": round(total_dur, 3),
-        "total_duration_min": round(total_dur / 60, 3),
-        "format": "WAV PCM s16le, mono, 32000 Hz",
-        "gpt_sovits_format": "vocal_path|speaker_name|language|text",
-    }
+    summary = {"api": API, "discovered_audio_urls": len(items), "downloaded_and_converted": len(rows), "with_transcript": len(list_lines), "failed": len(failures), "total_duration_sec": round(total_dur, 3), "total_duration_min": round(total_dur / 60, 3), "format": "WAV PCM s16le, mono, 32000 Hz", "gpt_sovits_format": "vocal_path|speaker_name|language|text"}
     (OUT / "summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
     print(json.dumps(summary, ensure_ascii=False, indent=2))
-
     zip_path = Path("bh3_wiki_2709_gpt_sovits.zip")
     with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as z:
         for p in OUT.rglob("*"):
