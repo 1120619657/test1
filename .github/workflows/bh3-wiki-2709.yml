@@ -1,0 +1,37 @@
+name: BH3 Wiki 2709 Dataset Extract
+
+on:
+  push:
+    branches:
+      - bh3-wiki-2709
+  workflow_dispatch:
+
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install ffmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+
+      - name: Extract dataset
+        run: python3 extract_bh3_2709.py
+
+      - name: Show summary
+        if: always()
+        run: |
+          cat bh3_2709_dataset/summary.json || true
+          cat bh3_2709_dataset/failures.json || true
+
+      - name: Upload dataset ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: bh3-wiki-2709-gpt-sovits
+          path: bh3_wiki_2709_gpt_sovits.zip
+          if-no-files-found: error
+          retention-days: 7
